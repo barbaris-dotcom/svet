@@ -38,14 +38,15 @@ button.opt.win{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok) inset}
 <body>
 <header><b>КТО ВКЛЮЧИТ СВЕТ? · АУЭС</b><span id="net">подключение…</span></header>
 <main id="main"></main>
-<script src="mq.js?v=2"></script>
+<script src="mq.js?v=3"></script>
 <script>
 "use strict";
 var q=new URLSearchParams(location.search), ROOM=(q.get("r")||"").toUpperCase().replace(/[^A-Z0-9]/g,""), BROKER=parseInt(q.get("b")||"0",10)||0;
 var main=document.getElementById("main"), net=document.getElementById("net");
 var mem={}; function get(k){ try{ return localStorage.getItem(k); }catch(e){ return mem[k]||null; } } function set(k,v){ try{ localStorage.setItem(k,v); }catch(e){ mem[k]=v; } }
 var CID=get("svet-cid"); if(!CID){ CID="p"+Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4); set("svet-cid",CID); }
-var me={name:get("svet-name")||"",school:get("svet-school")||""}, joined=false, mq=null, state=null, mine={};
+var KEY=q.get("k")||"", ck=null;
+var me={name:get("svet-name")||"",school:get("svet-school")||"",klass:get("svet-klass")||"",phone:get("svet-phone")||""}, joined=false, mq=null, state=null, mine={};
 var T="aues-svet/"+ROOM+"/";
 function el(tag,cls,text){ var e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
 function clear(){ main.textContent=""; }
@@ -54,15 +55,25 @@ function showJoin(err){ clear();
   main.appendChild(el("h1",null,"Ты решаешь, кем станет Алихан"));
   main.appendChild(el("p",null,"Смотри историю на большом экране и голосуй здесь, когда появится вопрос."));
   var f=document.createElement("form"); f.style.display="flex"; f.style.flexDirection="column"; f.style.gap="14px";
-  var a=el("div","field"); var la=el("label",null,"Как тебя зовут"); la.htmlFor="name"; var ia=document.createElement("input"); ia.id="name"; ia.maxLength=40; ia.autocomplete="given-name"; ia.value=me.name; a.appendChild(la); a.appendChild(ia);
-  var b=el("div","field"); var lb=el("label",null,"Школа и класс (необязательно)"); lb.htmlFor="school"; var ib=document.createElement("input"); ib.id="school"; ib.maxLength=60; ib.value=me.school; b.appendChild(lb); b.appendChild(ib);
-  f.appendChild(a); f.appendChild(b); if(err) f.appendChild(el("div","err",err));
+  function field(id,label,val,max,type,auto,ph){ var d=el("div","field"),l=el("label",null,label); l.htmlFor=id; var i=document.createElement("input"); i.id=id; i.maxLength=max; i.value=val; if(type) i.type=type; if(auto) i.autocomplete=auto; if(ph) i.placeholder=ph; if(type==="tel") i.inputMode="tel"; d.appendChild(l); d.appendChild(i); f.appendChild(d); return i; }
+  var ia=field("name","Как тебя зовут",me.name,40,"text","given-name");
+  var ib=field("school","Школа",me.school,60,"text","off","Например, лицей № 134");
+  var ic=field("klass","Класс",me.klass,12,"text","off","Например, 11А");
+  var ip=field("phone","Номер телефона",me.phone,20,"tel","tel","+7 700 000 00 00");
+  if(err) f.appendChild(el("div","err",err));
   var go=el("button","go","Войти в зал"); go.type="submit"; f.appendChild(go);
-  f.addEventListener("submit",function(ev){ ev.preventDefault(); var n=ia.value.trim(); if(!n){ showJoin("Напиши имя, чтобы войти."); return; } me.name=n; me.school=ib.value.trim(); set("svet-name",me.name); set("svet-school",me.school); joined=true; hello(); render(); });
+  f.addEventListener("submit",function(ev){ ev.preventDefault(); me.name=ia.value.trim(); me.school=ib.value.trim(); me.klass=ic.value.trim(); me.phone=ip.value.trim();
+    if(!me.name){ showJoin("Напиши имя, чтобы войти."); return; }
+    if(me.phone&&me.phone.replace(/\D/g,"").length<10){ showJoin("Проверь номер телефона: в нём должно быть не меньше 10 цифр."); return; }
+    set("svet-name",me.name); set("svet-school",me.school); set("svet-klass",me.klass); set("svet-phone",me.phone); joined=true; hello(); render(); });
   main.appendChild(f);
-  main.appendChild(el("p","note","Имя и школу видит только ведущий на своём компьютере."));
+  main.appendChild(el("p","note","Школа, класс и телефон необязательны. Анкету видит только ведущий на своём компьютере."));
 }
-function hello(){ if(mq&&joined) mq.pub(T+"j/"+CID,{name:me.name,school:me.school}); }
+var unb64=function(t){ return Uint8Array.from(atob(t.replace(/-/g,"+").replace(/_/g,"/")),function(c){ return c.charCodeAt(0); }); }, b64=function(u){ return btoa(String.fromCharCode.apply(null,u)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); };
+/* Анкета шифруется ключом из QR-кода, сервер сообщений её прочитать не может. Без ключа анкета не отправляется вовсе. */
+function hello(){ if(!mq||!joined||!KEY||!(window.crypto&&crypto.subtle)) return;
+  var go=ck?Promise.resolve(ck):crypto.subtle.importKey("raw",unb64(KEY),"AES-GCM",false,["encrypt"]).then(function(k){ ck=k; return k; });
+  go.then(function(k){ var iv=crypto.getRandomValues(new Uint8Array(12)); return crypto.subtle.encrypt({name:"AES-GCM",iv:iv},k,new TextEncoder().encode(JSON.stringify(me))).then(function(ct){ mq.pub(T+"j/"+CID,{iv:b64(iv),d:b64(new Uint8Array(ct))}); }); }).catch(function(){}); }
 function render(){ if(!joined){ showJoin(); return; } clear(); var s=state;
   if(!s||s.phase==="watch"||s.phase==="idle"){ main.appendChild(el("div","big","👀")); main.appendChild(el("h1",null,me.name+", смотри на экран")); main.appendChild(el("p",null,s&&s.sc?s.sc:"Голосование появится здесь, как только история дойдёт до выбора.")); return; }
   if(s.phase==="vote"||s.phase==="closed"){ var my=mine[s.n];
