@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Голосование · Кто включит свет</title>
+<style>
+:root{color-scheme:dark;--night:#060d1a;--panel:#0d1a2e;--line:#20324f;--ink:#eef4ff;--mute:#93a6c4;--blue:#2f7bff;--lamp:#ffc24d;--fail:#ff6b5e;--ok:#58d39b}
+*{box-sizing:border-box}
+html,body{min-height:100%;margin:0}
+body{background:var(--night);color:var(--ink);font-family:"Segoe UI",Roboto,Arial,sans-serif;font-size:18px;line-height:1.4;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+header{padding:14px 18px;border-bottom:1px solid var(--line);background:var(--panel);display:flex;justify-content:space-between;align-items:center;gap:10px}
+header b{color:var(--lamp);font-size:14px;letter-spacing:.04em}
+#net{font-size:13px;color:var(--mute)}
+#net.ok{color:var(--ok)} #net.bad{color:var(--fail)}
+main{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:20px 18px;max-width:560px;width:100%;margin:0 auto}
+h1{font-size:26px;line-height:1.15;margin:0}
+p{margin:0;color:var(--mute)}
+label{display:block;font-size:14px;color:var(--mute);margin-bottom:6px}
+input{width:100%;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+input:focus{outline:2px solid var(--blue)}
+button{font:inherit;color:var(--ink);cursor:pointer;border-radius:14px;border:1px solid var(--line);background:var(--panel);padding:16px;text-align:left;width:100%}
+button.go{background:var(--blue);border-color:var(--blue);font-weight:700;text-align:center}
+button.opt{display:flex;gap:12px;align-items:center;font-size:19px;font-weight:600;min-height:68px}
+button.opt .n{flex:none;width:34px;height:34px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-size:15px}
+button.opt.mine{border-color:var(--lamp);box-shadow:0 0 0 2px var(--lamp) inset}
+button.opt.mine .n{background:var(--lamp);color:#1b1300}
+button.opt.gone{opacity:.35;text-decoration:line-through}
+button.opt.win{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok) inset}
+.opts{display:flex;flex-direction:column;gap:10px}
+.note{font-size:15px;color:var(--mute)}
+.big{font-size:64px;line-height:1;text-align:center}
+.code{display:inline-block;background:var(--lamp);color:#1b1300;font-weight:800;border-radius:10px;padding:8px 14px}
+.field{display:flex;flex-direction:column}
+.err{color:var(--fail);font-size:15px}
+</style>
+</head>
+<body>
+<header><b>КТО ВКЛЮЧИТ СВЕТ? · АУЭС</b><span id="net">подключение…</span></header>
+<main id="main"></main>
+<script src="mq.js"></script>
+<script>
+"use strict";
+var q=new URLSearchParams(location.search), ROOM=(q.get("r")||"").toUpperCase().replace(/[^A-Z0-9]/g,""), BROKER=parseInt(q.get("b")||"0",10)||0;
+var main=document.getElementById("main"), net=document.getElementById("net");
+var mem={}; function get(k){ try{ return localStorage.getItem(k); }catch(e){ return mem[k]||null; } } function set(k,v){ try{ localStorage.setItem(k,v); }catch(e){ mem[k]=v; } }
+var CID=get("svet-cid"); if(!CID){ CID="p"+Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4); set("svet-cid",CID); }
+var me={name:get("svet-name")||"",school:get("svet-school")||""}, joined=false, mq=null, state=null, mine={};
+var T="aues-svet/"+ROOM+"/";
+function el(tag,cls,text){ var e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+function clear(){ main.textContent=""; }
+
+function showJoin(err){ clear();
+  main.appendChild(el("h1",null,"Ты решаешь, кем станет Алихан"));
+  main.appendChild(el("p",null,"Смотри историю на большом экране и голосуй здесь, когда появится вопрос."));
+  var f=document.createElement("form"); f.style.display="flex"; f.style.flexDirection="column"; f.style.gap="14px";
+  var a=el("div","field"); var la=el("label",null,"Как тебя зовут"); la.htmlFor="name"; var ia=document.createElement("input"); ia.id="name"; ia.maxLength=40; ia.autocomplete="given-name"; ia.value=me.name; a.appendChild(la); a.appendChild(ia);
+  var b=el("div","field"); var lb=el("label",null,"Школа и класс (необязательно)"); lb.htmlFor="school"; var ib=document.createElement("input"); ib.id="school"; ib.maxLength=60; ib.value=me.school; b.appendChild(lb); b.appendChild(ib);
+  f.appendChild(a); f.appendChild(b); if(err) f.appendChild(el("div","err",err));
+  var go=el("button","go","Войти в зал"); go.type="submit"; f.appendChild(go);
+  f.addEventListener("submit",function(ev){ ev.preventDefault(); var n=ia.value.trim(); if(!n){ showJoin("Напиши имя, чтобы войти."); return; } me.name=n; me.school=ib.value.trim(); set("svet-name",me.name); set("svet-school",me.school); joined=true; hello(); render(); });
+  main.appendChild(f);
+  main.appendChild(el("p","note","Имя и школу видит только ведущий на своём компьютере."));
+}
+function hello(){ if(mq&&joined) mq.pub(T+"j/"+CID,{name:me.name,school:me.school}); }
+function render(){ if(!joined){ showJoin(); return; } clear(); var s=state;
+  if(!s||s.phase==="watch"||s.phase==="idle"){ main.appendChild(el("div","big","👀")); main.appendChild(el("h1",null,me.name+", смотри на экран")); main.appendChild(el("p",null,s&&s.sc?s.sc:"Голосование появится здесь, как только история дойдёт до выбора.")); return; }
+  if(s.phase==="vote"||s.phase==="closed"){ var my=mine[s.n];
+    main.appendChild(el("h1",null,s.q)); var box=el("div","opts");
+    s.opts.forEach(function(o){ var b=el("button","opt"+(o.g?" gone":"")+(my===o.i?" mine":"")+(s.phase==="closed"&&s.win===o.i?" win":"")); b.type="button"; b.appendChild(el("span","n",String(o.i+1))); b.appendChild(el("span",null,o.t));
+      if(s.phase==="vote"&&!o.g) b.addEventListener("click",function(){ mine[s.n]=o.i; if(mq) mq.pub(T+"v/"+CID,{n:s.n,i:o.i}); render(); }); else b.disabled=true; box.appendChild(b); });
+    main.appendChild(box);
+    if(s.phase==="vote") main.appendChild(el("p","note",my==null?"Нажми на вариант. Передумать можно, пока идёт таймер.":"Голос принят. Передумать можно, пока идёт таймер."));
+    else { var w=s.opts.filter(function(o){ return o.i===s.win; })[0]; main.appendChild(el("p","note",my==null?"Голосование закрыто. Зал выбрал: "+(w?w.t:""):(my===s.win?"Твой вариант победил.":"Зал решил иначе. Победило: "+(w?w.t:"")))); }
+    return; }
+  if(s.phase==="end"){ main.appendChild(el("h1",null,"Этот город включили вы")); main.appendChild(el("p",null,"Свою историю ты пишешь уже без голосования. Поступай в АУЭС.")); var c=el("div"); c.appendChild(el("span","code","КОД ВУЗА 057")); main.appendChild(c); main.appendChild(el("p",null,"energo.university · +7 707 160 0533")); return; }
+}
+function status(s){ net.textContent=s==="online"?"на связи":"нет связи, переподключаюсь…"; net.className=s==="online"?"ok":"bad"; if(s==="online") hello(); }
+
+if(!ROOM){ clear(); main.appendChild(el("h1",null,"Нужен QR-код с экрана")); main.appendChild(el("p",null,"Эта страница открывается по QR-коду, который показывает ведущий.")); net.textContent=""; }
+else { render();
+  MQ.open({broker:BROKER,id:CID,timeout:12000,onStatus:status,onMsg:function(topic,obj){ if(topic===T+"state"){ state=obj; if(joined) render(); } }}).then(function(c){
+    if(!c){ net.textContent="нет связи"; net.className="bad"; clear(); main.appendChild(el("h1",null,"Не получилось подключиться")); main.appendChild(el("p",null,"Проверь интернет и открой страницу по QR-коду ещё раз.")); var r=el("button","go","Попробовать снова"); r.addEventListener("click",function(){ location.reload(); }); main.appendChild(r); return; }
+    mq=c; c.sub(T+"state"); status("online"); }); }
+</script>
+</body>
+</html>

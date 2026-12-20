@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кто включит свет</title>
+<meta name="claude:search" content="Прототип интерактивной истории для школьников о поступлении в АУЭС. Ведущий показывает сцены на большом экране, зал голосует за решения героя, история ветвится и заканчивается одной из восьми концовок. Тёмный кинематографичный экран с таймером голосования, шкалами голосов, звуком и диктором. Интерактивное кино, визуальная новелла, профориентационная игра.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Одна сцена на весь экран: кадр сверху, субтитр или голосование снизу. Тёмный город, свет лампы как акцент. */
+  color-scheme:dark;
+  --night:#060d1a; --panel:#0d1a2e; --line:#20324f;
+  --ink:#eef4ff; --mute:#93a6c4;
+  --blue:#2f7bff; --lamp:#ffc24d; --fail:#ff6b5e; --ok:#58d39b;
+  --display:"Unbounded","Arial Black",sans-serif; --body:"Golos Text","Segoe UI",Arial,sans-serif;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--night);color:var(--ink);font-family:var(--body);font-size:18px;line-height:1.45;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--lamp);outline-offset:2px}
+</style>
+</head>
+<body>
+
+<style>
+#app{height:100%;display:grid;grid-template-rows:auto 1fr auto}
+#bar{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+#brand{font-family:var(--display);font-size:13px;letter-spacing:.04em;color:var(--lamp)}
+#where{color:var(--mute);font-size:14px;flex:1;min-width:120px}
+.tog{border:1px solid var(--line);background:transparent;border-radius:999px;padding:5px 12px;font-size:13px;color:var(--mute)}
+.tog[aria-pressed="true"]{border-color:var(--blue);color:var(--ink);background:rgba(47,123,255,.18)}
+#stage{position:relative;min-height:0;overflow:hidden}
+#art{position:absolute;inset:0;width:100%;height:100%;display:block}
+.pic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .45s ease}
+.pic.on{opacity:1}
+#pic2{transition:opacity 3.2s ease}
+#shade{position:absolute;inset:0;background:linear-gradient(to top,rgba(6,13,26,.78),rgba(6,13,26,0) 45%);pointer-events:none}
+#brief{position:absolute;top:12px;right:16px;max-width:min(46ch,60%);font-size:12px;color:var(--mute);background:rgba(6,13,26,.72);border:1px dashed var(--line);border-radius:8px;padding:6px 10px}
+#layer{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:16px;gap:12px;overflow:auto}
+#foot{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--line);background:var(--panel)}
+#hint{color:var(--mute);font-size:13px;flex:1}
+#next{background:var(--blue);border:0;border-radius:10px;padding:10px 22px;font-weight:700}
+#next:disabled{opacity:.35;cursor:default}
+</style>
+<div id="app">
+  <div id="bar">
+    <span id="brand">КТО ВКЛЮЧИТ СВЕТ? · АУЭС</span>
+    <span id="where">Прототип</span>
+    <span id="hall" class="chip" hidden></span>
+    <button class="tog" id="tMusic" aria-pressed="true">Музыка</button>
+    <button class="tog" id="tSound" aria-pressed="true">Звук</button>
+    <button class="tog" id="tVoice" aria-pressed="true">Диктор</button>
+    <button class="tog" id="tMode" aria-pressed="true">Зал: Демо-зал</button>
+    <button class="tog" id="tFull" aria-pressed="false">Во весь экран</button>
+  </div>
+  <div id="stage">
+    <canvas id="art"></canvas>
+    <img id="pic" class="pic" alt="">
+    <img id="pic2" class="pic" alt="">
+    <div id="shade"></div>
+    <div id="brief" hidden></div>
+    <div id="layer"></div>
+  </div>
+  <div id="foot">
+    <span id="hint">Пробел или стрелка вправо: дальше. Цифры 1–4: выбрать вариант за зал.</span>
+    <button id="next">Начать</button>
+  </div>
+</div>
+
+<style>
+.cap{max-width:70ch;background:rgba(6,13,26,.86);border:1px solid var(--line);border-left:4px solid var(--lamp);border-radius:12px;padding:16px 20px;font-size:clamp(18px,2.3vw,28px);line-height:1.35;animation:rise .35s ease-out}
+.cap.fail{border-left-color:var(--fail)}
+.cap small{display:block;font-size:13px;color:var(--mute);margin-bottom:6px;letter-spacing:.06em;text-transform:uppercase}
+.facts{display:flex;flex-wrap:wrap;gap:8px;max-width:90ch}
+.fact{background:rgba(13,26,46,.92);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:15px}
+.fact b{color:var(--lamp);font-weight:700}
+@keyframes rise{from{transform:translateY(10px);opacity:.4}to{transform:none;opacity:1}}
+.start{margin:auto;max-width:62ch;background:rgba(6,13,26,.86);border:1px solid var(--line);border-radius:16px;padding:24px}
+.start h1{font-family:var(--display);font-size:clamp(26px,4.6vw,52px);line-height:1.08;margin:0 0 12px;text-wrap:balance}
+.start p{margin:0 0 10px;color:var(--mute)}
+.start .note{font-size:14px;border-top:1px dashed var(--line);padding-top:10px;margin-top:14px}
+.vote{margin:auto 0;display:flex;flex-direction:column;gap:14px;background:rgba(6,13,26,.9);border:1px solid var(--line);border-radius:16px;padding:18px}
+.vhead{display:flex;gap:16px;align-items:center}
+.vq{font-family:var(--display);font-size:clamp(18px,2.6vw,32px);line-height:1.15;flex:1;text-wrap:balance}
+.timer{font-family:var(--display);font-size:clamp(28px,4vw,52px);color:var(--lamp);font-variant-numeric:tabular-nums;min-width:2.2ch;text-align:right}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.opt{position:relative;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px 14px;overflow:hidden;min-height:84px}
+.opt .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(47,123,255,.28);transition:width .25s linear}
+.opt .row{position:relative;display:flex;gap:10px;align-items:baseline}
+.opt .n{font-family:var(--display);color:var(--mute);font-size:14px}
+.opt .l{flex:1;font-weight:500;font-size:clamp(16px,1.7vw,21px)}
+.opt .c{font-variant-numeric:tabular-nums;color:var(--mute);font-size:15px}
+.opt .h{position:relative;display:block;color:var(--mute);font-size:14px;margin-top:4px}
+.opt.win{border-color:var(--lamp);box-shadow:0 0 0 2px var(--lamp) inset}
+.opt.win .fill{background:rgba(255,194,77,.3)}
+.opt.gone{opacity:.4;text-decoration:line-through;cursor:default}
+.vmeta{color:var(--mute);font-size:14px}
+.chip{font-size:13px;border:1px solid var(--ok);color:var(--ok);border-radius:999px;padding:5px 12px;font-variant-numeric:tabular-nums}
+.chip.bad{border-color:var(--fail);color:var(--fail)}
+.join{display:flex;gap:16px;align-items:center;border-top:1px dashed var(--line);padding-top:14px;margin-top:14px}
+.qr{flex:none;width:min(210px,34vw);border-radius:12px;overflow:hidden;background:#fff;line-height:0}
+.qr svg{width:100%;height:auto;display:block}
+.jt{display:flex;flex-direction:column;gap:6px}
+.jt b{font-size:clamp(17px,2vw,22px);color:var(--ink)}
+.jt span{color:var(--mute);font-size:15px}
+.jt .jn{color:var(--lamp);font-family:var(--display);font-size:clamp(18px,2.4vw,28px)}
+.miniqr{flex:none;width:clamp(72px,9vw,120px);border-radius:8px;overflow:hidden;background:#fff;line-height:0}
+.miniqr svg{width:100%;height:auto;display:block}
+.csv{align-self:flex-start;background:transparent;border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:15px}
+.end{margin:auto;max-width:74ch;background:rgba(6,13,26,.9);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:12px}
+.end h2{font-family:var(--display);font-size:clamp(22px,3.4vw,40px);margin:0;line-height:1.1;text-wrap:balance}
+.end ol{margin:0;padding-left:22px;color:var(--mute)}
+.end ol b{color:var(--ink);font-weight:500}
+.cta{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.code{font-family:var(--display);background:var(--lamp);color:#1b1300;border-radius:10px;padding:8px 14px}
+</style>
+
+<script src="qr.js"></script>
+<script src="mq.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const layer=$("layer"),cv=$("art"),cx=cv.getContext("2d"),briefEl=$("brief"),whereEl=$("where"),nextBtn=$("next"),hintEl=$("hint");
+const reduce=matchMedia("(prefers-reduced-motion:reduce)").matches;
+const opt={sound:true,voice:true,music:true};
+let S,Q,cur=null,vote=null;
+
+/* ---------- звук ---------- */
+let ac=null;
+function audio(){ if(!ac){ try{ ac=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){ ac=null; } } return ac; }
+function tone(f,d,type,vol,at){ if(!opt.sound) return; const a=audio(); if(!a) return;
+  try{ const o=a.createOscillator(),g=a.createGain(),t=a.currentTime+(at||0); o.type=type||"sine"; o.frequency.setValueAtTime(f,t);
+    g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(vol||.12,t+.02); g.gain.exponentialRampToValueAtTime(.0001,t+d);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t+d+.05); }catch(e){} }
+let bgm=null,bgmKey=null,ducked=false; const tracks={},BGM_HI=.24,BGM_LO=.07;
+const SCENE_MUSIC=[["Пролог","mars"],["Сцена 1","garden"],["Сцена 2","crimson"],["Сцена 3","retro"],["Сцена 4","garden"],["Сцена 5","spring"],["Сцена 6","beach"],["Сцена 7","jazz"],["Сцена 8","spring"],["Финал","mars"]];
+function keyFor(n){ if(!n) return null; if(n.t==="end") return "heavenly"; if(n.t==="v") return "king"; if(n.bgm) return n.bgm; const m=SCENE_MUSIC.find(x=>(n.sc||"").startsWith(x[0])); return m?m[1]:null; }
+function fadeOut(a){ let v=a.volume; const iv=setInterval(()=>{ v-=.04; if(v<=0){ clearInterval(iv); try{ a.pause(); }catch(e){} } else a.volume=v; },40); }
+function setMusic(key,at){ try{ if(!opt.music||!key){ if(bgm) fadeOut(bgm); bgm=null; if(!key) bgmKey=null; else bgmKey=key; return; }
+  if(key===bgmKey&&bgm&&at==null){ if(bgm.paused){ const p=bgm.play(); if(p&&p.catch) p.catch(()=>{}); } return; }
+  if(bgm) fadeOut(bgm); bgmKey=key; const a=tracks[key]||(tracks[key]=new Audio("music/"+key+".mp3")); a.loop=true; a.volume=ducked?BGM_LO:BGM_HI; if(at!=null){ try{ a.currentTime=at; }catch(e){} } bgm=a; const p=a.play(); if(p&&p.catch) p.catch(()=>{}); }catch(e){} }
+function duck(on){ ducked=on; try{ if(bgm) bgm.volume=on?BGM_LO:BGM_HI; }catch(e){} }
+function clip(name,vol){ if(!opt.sound) return; try{ const a=new Audio(name+".mp3"); a.volume=vol; const p=a.play(); if(p&&p.catch) p.catch(()=>{}); }catch(e){} }
+const sfx={
+  tick:n=>tone(n<=5?880:520,.09,"square",.05),
+  open:()=>{tone(392,.18,"triangle",.12);tone(523,.18,"triangle",.12,.14);tone(659,.3,"triangle",.12,.28);},
+  win:()=>clip("win",.5),
+  fail:()=>clip("fail",.55),
+  dark:()=>{tone(110,1.6,"sine",.16);tone(82,2,"sine",.12,.2);},
+  light:()=>{[262,330,392,523,659,784].forEach((f,i)=>tone(f,1.4,"sine",.09,i*.22));}
+};
+/* ---------- диктор ---------- */
+const VO={"Алматы, 2035 год. 19:42. Два миллиона человек остались без света, связи и интернета.": 1, "В одном здании горит аварийная лампа. Там сидит человек, от которого сейчас зависит весь город.": 2, "Десять лет назад он сидел в таком же зале, как вы, и не знал, куда поступать. Его зовут Алихан. Кем он станет, решите вы.": 3, "С 1975 года АУЭС готовит людей, благодаря которым работают города. Посмотрим, получится ли у вас.": 4, "Январь 2027. ЕНТ это пять предметов: три обязательных и два профильных. Аружан выбрала давно. Алихан тянет до последнего.": 5, "Какие профильные предметы берёт Алихан?": 6, "Сосед выбрал географию и всемирную историю. Теперь Алихан поступает на туризм и учит названия всех столиц Океании. Давайте ещё раз.": 7, "ЕНТ сдают четыре раза в год: в январе, марте, летом и в августе. Но на государственный грант идёт только результат основного, летнего ЕНТ. Запомните это, оно ещё пригодится.": 8, "День открытых дверей. В АУЭС больше 120 лабораторий с оборудованием Siemens, ABB, Fortinet, Dahua, Huawei. Времени хватит на все три института. Вопрос, с чего начать.": 9, "В какую дверь Алихан заходит первым?": 10, "Диспетчерский центр-тренажёр. Алихану дают пульт: нагрузка растёт, одна линия отключилась. У него тридцать секунд, чтобы город не погас.": 11, "Такой тренажёр энергосистемы в стране есть только в двух местах: в АУЭС и в самом KEGOC.": 12, "До вечера Алихан успевает зайти и в две другие двери.": 13, "Институт информационных технологий: лаборатория мирового лидера кибербезопасности Fortinet и отдельный кампус кибербезопасности. Разработчики, AI-инженеры, защитники данных.": 14, "Институт телекоммуникаций и автоматизации: роботы, беспилотники, спутниковая связь, лаборатории Dahua, Cisco, Huawei и мастерская FabLab сети MIT.": 15, "Лаборатория Fortinet. На экране идёт учебная кибератака. Аружан садится за клавиатуру и отбивает её за четыре минуты. Алихан делает вид, что всё понял.": 16, "Fortinet это мировой лидер кибербезопасности. А кампус кибербезопасности АУЭС работает с 7 сентября 2026 года.": 17, "Институт энергетики и зелёных технологий: единственный в стране диспетчерский тренажёр, такой же, как в KEGOC. Здесь учат тех, кто держит свет в городах.": 18, "Робот подаёт Алихану руку. Над головой пролетает дрон. На стене карта спутников, и один из них сейчас над Алматы.": 19, "Здесь своя система космической и наземной радиосвязи, лаборатории Dahua, Cisco и Huawei и мастерская FabLab сети MIT, где за день можно собрать прототип.": 20, "Подавать документы надо на конкретную программу. Алихан сидит ночью за ноутбуком. Каждая карточка на экране это несколько лет его жизни.": 21, "На что подаёт Алихан?": 22, "Решено: Электроэнергетика. Всего в двух институтах под физику 15 программ: от теплоэнергетики и атомных станций до биомедицинской инженерии и телекоммуникаций.": 23, "Решено: Технологии возобновляемой энергетики. Всего в двух институтах под физику 15 программ: от теплоэнергетики и атомных станций до биомедицинской инженерии и телекоммуникаций.": 24, "Решено: Робототехника и мехатроника. Всего в двух институтах под физику 15 программ: от теплоэнергетики и атомных станций до биомедицинской инженерии и телекоммуникаций.": 25, "Решено: Аэрокосмическая инженерия. Всего в двух институтах под физику 15 программ: от теплоэнергетики и атомных станций до биомедицинской инженерии и телекоммуникаций.": 26, "Решено: ИИ и анализ данных. Всего в Институте информационных технологий 5 программ, включая сетевое и системное администрирование.": 27, "Решено: Системы информационной безопасности. Всего в Институте информационных технологий 5 программ, включая сетевое и системное администрирование.": 28, "Решено: Инженерия данных. Всего в Институте информационных технологий 5 программ, включая сетевое и системное администрирование.": 29, "Решено: Вычислительная техника и ПО. Всего в Институте информационных технологий 5 программ, включая сетевое и системное администрирование.": 30, "Июль. Алихан открывает результат. Пауза. До грантового порога ему не хватило трёх баллов.": 31, "Что делать, если не хватило трёх баллов?": 32, "Алихан готовится весь июль и в августе сдаёт на 15 баллов выше. А потом узнаёт, что августовский ЕНТ на госгрант не идёт. Мы же предупреждали.": 33, "Ноябрь, дождь. Алихан на самокате везёт пиццу в офис KEGOC. Дверь открывает Аружан: она там на практике. Давайте переиграем.": 34, "В приёмной комиссии Алихану за пять минут объясняют, что государственный грант не единственный.": 35, "Платное обучение стоит от 1 260 000 тенге, проходной на платное от 50 баллов. Алихан подаёт на внутренний грант. Через две недели приходит письмо.": 36, "Конец августа. Алихан с чемоданом стоит на перекрёстке. До первой пары пять дней.": 37, "Где живёт Алихан?": 38, "Будильник в 5:40. Две пересадки. Пробка. Алихан входит в аудиторию, когда первая пара уже закончилась. Вторая тоже.": 39, "Тётя будит в шесть, проверяет, что он поел, и каждую субботу знакомит с дочерьми своих подруг. Алихан просит вернуть его на перекрёсток.": 40, "У АУЭС три общежития в Бостандыкском районе. Рядом метро «Байконыр», Forum и Esentai Mall. До корпусов пешком, охрана и камеры круглосуточно. Алихан встаёт в 8:20 и успевает к 9:00.": 41, "Учёба занимает полдня. Вторую половину Алихан выбирает сам. В АУЭС 15 студенческих клубов, три мини-поля и спортзалы.": 42, "В какой клуб идёт Алихан?": 43, "Ночной хакатон. Пицца. В четыре утра код наконец заработал, и вся команда кричит так, что просыпается охрана.": 44, "Команда полгода собирает проект и везёт его на соревнования. Обратно едут с кубком и без голоса.": 45, "Алихан выходит на сцену. Зал смеётся. Он пока не уверен, что над шуткой, но ему нравится.": 46, "Студенческий стартап защищают перед жюри из настоящих предпринимателей. Алихан впервые в жизни надевает пиджак.": 47, "Третий курс. Приходит письмо из международного отдела. Хорошо, что на первом курсе Алихан не забросил английский: для поездки нужна хорошая успеваемость и IELTS от 5.5.": 48, "Что выбирает Алихан?": 49, "Алихан смотрит сторис Аружан из Сеула и ест бауырсаки. Бауырсаки вкусные. Сторис тоже ничего.": 50, "Куда летим?": 51, "Германия. Кётен, велосипед, лекции на английском и лаборатория, где оборудование старше самого Алихана и всё ещё работает идеально.": 52, "Ещё можно во Францию, Турцию, Китай, Чехию, Польшу и Испанию. И ездить можно не один раз.": 53, "Аружан тем временем идёт на двудипломную программу: четыре года учёбы и два диплома, казахстанский и зарубежный.": 54, "Южная Корея. Инчхон, кампус размером с микрорайон и столовая, после которой острый лагман кажется детским питанием.": 55, "Япония. Поезд приходит секунда в секунду. Алихан впервые в жизни никуда не опаздывает целый семестр.": 56, "Италия. Пары до обеда, потом Рим. Алихан всерьёз думает остаться на докторантуру.": 57, "Алихан идёт на двудипломную программу: четыре года учёбы и два диплома, казахстанский и зарубежный.": 58, "Аружан тем временем улетает на семестр по академической мобильности: 10 стран, больше 30 университетов, без дополнительной платы за обучение.": 59, "Выпускной. 97 процентов выпускников АУЭС находят работу в первый год. У университета больше 500 компаний-партнёров. Алихану пишут сразу четыре.": 60, "Чей оффер принять?": 61, "Алихан выходит на работу в KEGOC. Пропуск на шею, первый рабочий день. Проходит восемь лет.": 62, "Алихан выходит на работу в ТШО. Пропуск на шею, первый рабочий день. Проходит восемь лет.": 63, "Алихан выходит на работу в Самрук-Энерго. Пропуск на шею, первый рабочий день. Проходит восемь лет.": 64, "Алихан выходит на работу в Huawei. Пропуск на шею, первый рабочий день. Проходит восемь лет.": 65, "Алматы, 2035 год. 19:58. Шестнадцать минут без света. Камера влетает в здание с аварийной лампой. Человек у пульта оборачивается.": 66, "Это Алихан, диспетчер энергосистемы. Алихан перебрасывает нагрузку на резервные линии. Тот же пульт, что на тренажёре в день открытых дверей.": 67, "Рядом Аружан. Они переглядываются. Три. Два. Один.": 68, "Этот город включили вы.": 69, "А ваш университет к тому времени вырастет: рядом с Алматы АУЭС строит технологический кампус на 15 гектаров, для 10 000 студентов. Свою историю вы пишете уже без голосования.": 70, "Это Алихан, инженер солнечных станций. Алихан подключает накопители своей станции, и город держится на них до утра.": 71, "Это Алихан, инженер автономных систем. Алихан отправляет дроны искать обрыв на линии в горах. Через шесть минут они его находят.": 72, "Это Алихан, специалист ЦУП. Алихан разворачивает спутник и даёт спасателям связь и снимок аварии.": 73, "Это Алихан, ML-инженер. Модель Алихана за минуту находит точку сбоя среди тысяч датчиков.": 74, "Это Алихан, руководитель центра кибербезопасности. Блэкаут оказался кибератакой. Алихан отрезает взломщиков от сети.": 75, "Это Алихан, Data Engineer. Система Алихана собирает данные со всех подстанций и показывает диспетчерам карту аварии.": 76, "Это Алихан, backend-разработчик. Алихан поднимает упавшие городские сервисы: скорую, банки, связь.": 77, "А что будешь создавать ты? Поступай в АУЭС.": 78};
+let voEl=null,voTimer=0,firstVoice=true; const voCache={};
+const voSrc=n=>"vo/"+String(n).padStart(3,"0")+".mp3";
+function preload(text){ const n=VO[text]; if(n&&!voCache[n]){ const a=new Audio(); a.preload="auto"; a.src=voSrc(n); voCache[n]=a; } }
+function hush(){ clearTimeout(voTimer); duck(false); try{ if(voEl){ voEl.pause(); voEl=null; } if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){} }
+function say(text){ hush(); if(!opt.voice) return; const n=VO[text]; const wait=firstVoice?1200:250; firstVoice=false;
+  voTimer=setTimeout(()=>{ if(n){ try{ const me=voCache[n]||new Audio(voSrc(n)); delete voCache[n]; voEl=me; me.currentTime=0; duck(true); me.addEventListener("ended",()=>{ if(voEl===me) duck(false); }); const p=me.play(); if(p&&p.catch) p.catch(()=>{}); }catch(e){} return; }
+    try{ const ss=window.speechSynthesis; if(!ss) return; const u=new SpeechSynthesisUtterance(text.replace(/[«»]/g,"")); u.lang="ru-RU"; const v=ss.getVoices().find(v=>/^ru/i.test(v.lang)); if(v) u.voice=v; ss.speak(u); }catch(e){} },wait); }
+/* ---------- кадры-заглушки на canvas ---------- */
+function rng(seed){ let s=seed>>>0; return ()=>((s=(s*1664525+1013904223)>>>0)/4294967296); }
+let artRaf=0;
+function fit(){ const r=cv.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2); cv.width=Math.max(2,r.width*d|0); cv.height=Math.max(2,r.height*d|0); return [cv.width,cv.height]; }
+function city(lit,lamp){ const [W,H]=fit(),r=rng(7);
+  const g=cx.createLinearGradient(0,0,0,H); g.addColorStop(0,lit>.5?"#0b1f45":"#040912"); g.addColorStop(1,lit>.5?"#16356b":"#0a1426"); cx.fillStyle=g; cx.fillRect(0,0,W,H);
+  cx.fillStyle=lit>.5?"#1b2c4d":"#0b1322"; cx.beginPath(); cx.moveTo(0,H*.52); for(let x=0;x<=W;x+=W/14){ cx.lineTo(x,H*(.3+r()*.2)); } cx.lineTo(W,H); cx.lineTo(0,H); cx.fill();
+  let x=0,i=0; const lampB=5;
+  while(x<W){ const bw=W*(.04+r()*.05),bh=H*(.22+r()*.42),by=H-bh; cx.fillStyle="#070d19"; cx.fillRect(x,by,bw-3,bh);
+    const cw=Math.max(4,bw/6),ch=cw*1.3;
+    for(let wy=by+ch;wy<H-ch;wy+=ch*1.9) for(let wx=x+cw*.8;wx<x+bw-cw*1.4;wx+=cw*1.7){ const p=r();
+      if(lamp&&i===lampB&&wy<by+ch*3&&wx<x+cw*2.6){ cx.fillStyle="#ffc24d"; cx.shadowColor="#ffc24d"; cx.shadowBlur=cw*3; cx.fillRect(wx,wy,cw,ch); cx.shadowBlur=0; }
+      else if(p<lit){ cx.fillStyle=p<lit*.3?"#ffe2a0":"#ffc24d"; cx.globalAlpha=.55+r()*.45; cx.fillRect(wx,wy,cw,ch); cx.globalAlpha=1; }
+      else { r(); cx.fillStyle="#0e1829"; cx.fillRect(wx,wy,cw,ch); } }
+    x+=bw; i++; } }
+function plate(hue,motif){ const [W,H]=fit(),r=rng(hue*13+motif.length);
+  const g=cx.createLinearGradient(0,0,W,H); g.addColorStop(0,`hsl(${hue} 60% 13%)`); g.addColorStop(1,`hsl(${(hue+40)%360} 55% 7%)`); cx.fillStyle=g; cx.fillRect(0,0,W,H);
+  cx.strokeStyle=`hsl(${hue} 80% 62% / .5)`; cx.fillStyle=`hsl(${hue} 85% 66% / .8)`; cx.lineWidth=Math.max(1.5,W/700);
+  if(motif==="net"){ const pts=[]; for(let i=0;i<26;i++) pts.push([W*r(),H*.75*r()]);
+    pts.forEach((p,i)=>pts.forEach((q,j)=>{ if(j>i&&Math.hypot(p[0]-q[0],p[1]-q[1])<W*.2){ cx.beginPath(); cx.moveTo(p[0],p[1]); cx.lineTo(q[0],q[1]); cx.stroke(); } }));
+    pts.forEach(p=>{ cx.beginPath(); cx.arc(p[0],p[1],W/170,0,7); cx.fill(); }); }
+  else if(motif==="wave"){ for(let k=0;k<6;k++){ cx.beginPath(); for(let x=0;x<=W;x+=8){ const y=H*(.2+k*.09)+Math.sin(x/W*10+k*1.3)*H*.05; x?cx.lineTo(x,y):cx.moveTo(x,y); } cx.stroke(); } }
+  else if(motif==="orbit"){ for(let k=1;k<6;k++){ cx.beginPath(); cx.ellipse(W*.68,H*.36,W*.07*k,H*.045*k,-.4,0,7); cx.stroke(); cx.beginPath(); cx.arc(W*.68+W*.07*k*Math.cos(k*1.7),H*.36+H*.03*k*Math.sin(k*1.7),W/150,0,7); cx.fill(); } }
+  else { for(let k=0;k<18;k++){ cx.beginPath(); cx.moveTo(W*.5,H*.34); const a=k/18*Math.PI*2; cx.lineTo(W*.5+Math.cos(a)*W*.42,H*.34+Math.sin(a)*H*.5); cx.stroke(); } cx.beginPath(); cx.arc(W*.5,H*.34,W*.04,0,7); cx.fill(); } }
+function draw(a){ cancelAnimationFrame(artRaf); if(!a) a={k:"city",lit:0};
+  if(a.k==="city") city(a.lit||0,a.lamp);
+  else if(a.k==="lightup"){ if(reduce){ city(.9); return; } const t0=performance.now(); const step=t=>{ const p=Math.min(1,(t-t0)/3200); city(p*.9); if(p<1) artRaf=requestAnimationFrame(step); }; artRaf=requestAnimationFrame(step); }
+  else plate(a.hue,a.m); }
+let lastArt=null; addEventListener("resize",()=>{ if(lastArt) draw(lastArt.k==="lightup"?{k:"city",lit:.9}:lastArt); });
+
+/* ---------- сценарий ---------- */
+const F=(sc,text,art,brief,extra)=>Object.assign({t:"f",sc,text,art,brief},extra||{});
+const A={dark:{k:"city",lit:0,img:1},lamp:{k:"city",lit:0,lamp:true,img:2},school:{k:"p",hue:215,m:"rays",img:4},hall:{k:"p",hue:205,m:"rays",img:6},
+  en:{k:"p",hue:42,m:"wave",img:7},it:{k:"p",hue:265,m:"net",img:8},ita:{k:"p",hue:185,m:"orbit",img:9},night:{k:"p",hue:230,m:"net",img:10},
+  ent:{k:"p",hue:350,m:"rays",img:11},dorm:{k:"p",hue:150,m:"wave",img:16},club:{k:"p",hue:300,m:"orbit",img:20},world:{k:"p",hue:195,m:"orbit",img:25},grad:{k:"p",hue:38,m:"rays",img:33},bad:{k:"p",hue:8,m:"wave"}};
+
+const DIRS={
+  phys:[
+    {id:"ee",label:"Электроэнергетика",hint:"SCADA, тренажёр KEGOC, релейная защита",role:"диспетчер энергосистемы",fin:"Алихан перебрасывает нагрузку на резервные линии. Тот же пульт, что на тренажёре в день открытых дверей."},
+    {id:"vie",label:"Технологии возобновляемой энергетики",hint:"Солнечные станции, ветропарки, накопители, водород",role:"инженер солнечных станций",fin:"Алихан подключает накопители своей станции, и город держится на них до утра."},
+    {id:"rob",label:"Робототехника и мехатроника",hint:"ROS, Python, компьютерное зрение",role:"инженер автономных систем",fin:"Алихан отправляет дроны искать обрыв на линии в горах. Через шесть минут они его находят."},
+    {id:"aero",label:"Аэрокосмическая инженерия",hint:"Орбитальная механика, ГИС, спутники",role:"специалист ЦУП",fin:"Алихан разворачивает спутник и даёт спасателям связь и снимок аварии."}],
+  inf:[
+    {id:"ai",label:"ИИ и анализ данных",hint:"PyTorch, LLM. ML Engineer, AI Engineer",role:"ML-инженер",fin:"Модель Алихана за минуту находит точку сбоя среди тысяч датчиков."},
+    {id:"sec",label:"Системы информационной безопасности",hint:"Fortinet, пентест, криптография",role:"руководитель центра кибербезопасности",fin:"Блэкаут оказался кибератакой. Алихан отрезает взломщиков от сети."},
+    {id:"de",label:"Инженерия данных",hint:"Python, SQL, Spark. Новая программа",role:"Data Engineer",fin:"Система Алихана собирает данные со всех подстанций и показывает диспетчерам карту аварии."},
+    {id:"sw",label:"Вычислительная техника и ПО",hint:"Java, Go, Docker. Backend-разработчик",role:"backend-разработчик",fin:"Алихан поднимает упавшие городские сервисы: скорую, банки, связь."}]};
+
+function start(){ S={profile:null,dir:null,first:null,club:null,abroad:null,country:null,job:null,fails:0};
+  const p="Пролог · Алматы, 2035";
+  Q=[ F(p,"Алматы, 2035 год. 19:42. Два миллиона человек остались без света, связи и интернета.",A.dark,"Вечерний город с высоты, огни гаснут квартал за кварталом",{sfx:"dark"}),
+    F(p,"В одном здании горит аварийная лампа. Там сидит человек, от которого сейчас зависит весь город.",A.lamp,"Одно окно с аварийной лампой"),
+    F(p,"Десять лет назад он сидел в таком же зале, как вы, и не знал, куда поступать. Его зовут Алихан. Кем он станет, решите вы.",A.lamp,"Силуэт Алихана со спины у пульта"),
+    F(p,"С 1975 года АУЭС готовит людей, благодаря которым работают города. Посмотрим, получится ли у вас.",A.lamp,"Логотип АУЭС поверх тёмного города"),
+    ...scene1() ]; advance(); }
+
+function scene1(){ const sc="Сцена 1 из 8 · Январь 2027, пробный ЕНТ";
+  const after=()=>[F(sc,"ЕНТ сдают четыре раза в год: в январе, марте, летом и в августе. Но на государственный грант идёт только результат основного, летнего ЕНТ. Запомните это, оно ещё пригодится.",A.school,"Календарь с четырьмя датами, летняя обведена",
+      {facts:["<b>5 предметов:</b> 3 обязательных + 2 профильных","<b>Грант:</b> только с основного ЕНТ","<b>В будущем AIT:</b> мышление, цифровая и ИИ-грамотность"]}),...scene2()];
+  return [ F(sc,"Январь 2027. ЕНТ это пять предметов: три обязательных и два профильных. Аружан выбрала давно. Алихан тянет до последнего.",A.school,"Школьный коридор, Алихан и Аружан у стенда с расписанием ЕНТ"),
+    {t:"v",sc,q:"Какие профильные предметы берёт Алихан?",art:A.school,opts:[
+      {label:"Математика + Физика",hint:"Энергетика, робототехника, телеком, космос",pick:()=>{S.profile="phys";return after();}},
+      {label:"Математика + Информатика",hint:"IT, искусственный интеллект, кибербезопасность",pick:()=>{S.profile="inf";return after();}},
+      {label:"«Возьму то же, что мой сосед по парте»",fail:[F(sc,"Сосед выбрал географию и всемирную историю. Теперь Алихан поступает на туризм и учит названия всех столиц Океании. Давайте ещё раз.",A.bad,"Алихан с глобусом и потерянным лицом",{fail:true})]} ]} ]; }
+
+function scene2(){ const sc="Сцена 2 из 8 · День открытых дверей";
+  const L={
+    en:{label:"Институт энергетики и зелёных технологий",hint:"Диспетчерский тренажёр энергосистемы",art:A.en,
+      long:[F(sc,"Диспетчерский центр-тренажёр. Алихану дают пульт: нагрузка растёт, одна линия отключилась. У него тридцать секунд, чтобы город не погас.",A.en,"Алихан за диспетчерским пультом, стена экранов со схемой сети"),
+            F(sc,"Такой тренажёр энергосистемы в стране есть только в двух местах: в АУЭС и в самом KEGOC.",A.en,"Крупно: схема энергосистемы Казахстана",{facts:["<b>Кем станешь:</b> инженер-энергетик","специалист по возобновляемой энергии","эксперт по энергоэффективности","<b>Лаборатории:</b> ABB, Alageum, KEGOC"]})],
+      short:F(sc,"Институт энергетики и зелёных технологий: единственный в стране диспетчерский тренажёр, такой же, как в KEGOC. Здесь учат тех, кто держит свет в городах.",A.en,"Диспетчерский тренажёр")},
+    it:{label:"Институт информационных технологий",hint:"Лаборатория кибербезопасности Fortinet",art:A.it,
+      long:[F(sc,"Лаборатория Fortinet. На экране идёт учебная кибератака. Аружан садится за клавиатуру и отбивает её за четыре минуты. Алихан делает вид, что всё понял.",A.it,"Тёмная лаборатория, экраны с картой атаки, Аружан за клавиатурой"),
+            F(sc,"Fortinet это мировой лидер кибербезопасности. А кампус кибербезопасности АУЭС работает с 7 сентября 2026 года.",A.it,"Вывеска кампуса кибербезопасности",{facts:["<b>Кем станешь:</b> разработчик","AI-инженер","специалист по кибербезопасности","<b>5 программ</b>, часть за 3 года"]})],
+      short:F(sc,"Институт информационных технологий: лаборатория мирового лидера кибербезопасности Fortinet и отдельный кампус кибербезопасности. Разработчики, AI-инженеры, защитники данных.",A.it,"Лаборатория Fortinet")},
+    ita:{label:"Институт телекоммуникаций и автоматизации",hint:"Роботы, дроны и спутниковая связь",art:A.ita,
+      long:[F(sc,"Робот подаёт Алихану руку. Над головой пролетает дрон. На стене карта спутников, и один из них сейчас над Алматы.",A.ita,"Робот-манипулятор жмёт руку Алихану, дрон в кадре"),
+            F(sc,"Здесь своя система космической и наземной радиосвязи, лаборатории Dahua, Cisco и Huawei и мастерская FabLab сети MIT, где за день можно собрать прототип.",A.ita,"Антенна на крыше и мастерская FabLab",{facts:["<b>Кем станешь:</b> инженер-робототехник","инженер по автоматизации","специалист по телекоммуникациям","<b>8 программ</b>"]})],
+      short:F(sc,"Институт телекоммуникаций и автоматизации: роботы, беспилотники, спутниковая связь, лаборатории Dahua, Cisco, Huawei и мастерская FabLab сети MIT.",A.ita,"Роботы и дроны")}};
+  const go=k=>()=>{ S.first=k; const rest=Object.keys(L).filter(x=>x!==k).map(x=>L[x].short);
+    return [...L[k].long,F(sc,"До вечера Алихан успевает зайти и в две другие двери.",A.hall,"Алихан бежит по коридору"),...rest,...scene3()]; };
+  return [ F(sc,"День открытых дверей. В АУЭС больше 120 лабораторий с оборудованием Siemens, ABB, Fortinet, Dahua, Huawei. Времени хватит на все три института. Вопрос, с чего начать.",A.hall,"Холл университета, три двери с подсветкой"),
+    {t:"v",sc,q:"В какую дверь Алихан заходит первым?",art:A.hall,opts:Object.keys(L).map(k=>({label:L[k].label,hint:L[k].hint,pick:go(k)}))} ]; }
+
+function scene3(){ const sc="Сцена 3 из 8 · Выбор направления";
+  const inst=S.profile==="phys"?"Всего в двух институтах под физику 15 программ: от теплоэнергетики и атомных станций до биомедицинской инженерии и телекоммуникаций.":"Всего в Институте информационных технологий 5 программ, включая сетевое и системное администрирование.";
+  return [ F(sc,"Подавать документы надо на конкретную программу. Алихан сидит ночью за ноутбуком. Каждая карточка на экране это несколько лет его жизни.",A.night,"Алихан ночью за ноутбуком, на экране карточки специальностей"),
+    {t:"v",sc,q:"На что подаёт Алихан?",art:A.night,opts:DIRS[S.profile].map(d=>({label:d.label,hint:d.hint,pick:()=>{S.dir=d;return [F(sc,"Решено: "+d.label+". "+inst,A.night,"Карточка выбранной программы крупно"),...scene4()];}}))} ]; }
+
+function scene4(){ const sc="Сцена 4 из 8 · Июль, результаты ЕНТ";
+  const ok=()=>[ F(sc,"В приёмной комиссии Алихану за пять минут объясняют, что государственный грант не единственный.",A.ent,"Алихан говорит по телефону, на столе блокнот",
+      {facts:["<b>12 000+ госгрантов</b> в 2026 году на специальности, которые есть в АУЭС","<b>Гранты партнёров:</b> АлЭС, КазАтомПром, фонд «Қазақстан халқына», стипендии Есенова и Даукеева","<b>200+ внутренних грантов</b>, олимпиада EnTeq, скидки"]}),
+    F(sc,"Платное обучение стоит от 1 260 000 тенге, проходной на платное от 50 баллов. Алихан подаёт на внутренний грант. Через две недели приходит письмо.",A.ent,"Письмо «Вы зачислены» на экране телефона",{sfx:"win"}),...scene5()];
+  return [ F(sc,"Июль. Алихан открывает результат. Пауза. До грантового порога ему не хватило трёх баллов.",A.ent,"Телефон с результатом ЕНТ крупным планом",
+      {facts:["<b>Грант от:</b> ИТ 75","инфобезопасность 70","электроэнергетика 60","автоматизация 70","коммуникации 50","теплоэнергетика 50"]}),
+    {t:"v",sc,q:"Что делать, если не хватило трёх баллов?",art:A.ent,opts:[
+      {label:"«Пересдам в августе и возьму грант»",fail:[F(sc,"Алихан готовится весь июль и в августе сдаёт на 15 баллов выше. А потом узнаёт, что августовский ЕНТ на госгрант не идёт. Мы же предупреждали.",A.bad,"Алихан с отличным результатом и грустным лицом",{fail:true})]},
+      {label:"«Значит, не судьба. Пойду в курьеры»",fail:[F(sc,"Ноябрь, дождь. Алихан на самокате везёт пиццу в офис KEGOC. Дверь открывает Аружан: она там на практике. Давайте переиграем.",A.bad,"Алихан на самокате под дождём с коробкой пиццы",{fail:true})]},
+      {label:"«Позвоню в приёмную и спрошу, какие ещё есть варианты»",pick:ok} ]} ]; }
+
+function scene5(){ const sc="Сцена 5 из 8 · Август, заселение";
+  return [ F(sc,"Конец августа. Алихан с чемоданом стоит на перекрёстке. До первой пары пять дней.",A.dorm,"Алихан с чемоданом, три стрелки-указателя"),
+    {t:"v",sc,q:"Где живёт Алихан?",art:A.dorm,opts:[
+      {label:"Общежитие АУЭС",pick:()=>[F(sc,"У АУЭС три общежития в Бостандыкском районе. Рядом метро «Байконыр», Forum и Esentai Mall. До корпусов пешком, охрана и камеры круглосуточно. Алихан встаёт в 8:20 и успевает к 9:00.",A.dorm,"Комната общежития, вид на горы из окна",
+        {facts:["<b>3 общежития</b> в центре Алматы","<b>5–15 минут</b> пешком до корпусов","<b>24/7</b> охрана и видеонаблюдение"]}),...scene6()]},
+      {label:"«Сниму квартиру с пацанами в Каскелене, зато дёшево»",fail:[F(sc,"Будильник в 5:40. Две пересадки. Пробка. Алихан входит в аудиторию, когда первая пара уже закончилась. Вторая тоже.",A.bad,"Алихан спит стоя в автобусе",{fail:true})]},
+      {label:"«Поживу у тёти»",fail:[F(sc,"Тётя будит в шесть, проверяет, что он поел, и каждую субботу знакомит с дочерьми своих подруг. Алихан просит вернуть его на перекрёсток.",A.bad,"Тётя с половником в дверях комнаты",{fail:true})]} ]} ]; }
+
+function scene6(){ const sc="Сцена 6 из 8 · Первый курс";
+  const C=[["UNIX","Ночной хакатон. Пицца. В четыре утра код наконец заработал, и вся команда кричит так, что просыпается охрана."],
+    ["Energo Team","Команда полгода собирает проект и везёт его на соревнования. Обратно едут с кубком и без голоса."],
+    ["Жайдарман","Алихан выходит на сцену. Зал смеётся. Он пока не уверен, что над шуткой, но ему нравится."],
+    ["Enactus","Студенческий стартап защищают перед жюри из настоящих предпринимателей. Алихан впервые в жизни надевает пиджак."]];
+  return [ F(sc,"Учёба занимает полдня. Вторую половину Алихан выбирает сам. В АУЭС 15 студенческих клубов, три мини-поля и спортзалы.",A.club,"Ярмарка клубов во дворе университета",{facts:["<b>15 клубов</b>","<b>4 410 м²</b> спортивных сооружений","танцы, музыка, походы, концерты"]}),
+    {t:"v",sc,q:"В какой клуб идёт Алихан?",art:A.club,opts:C.map(c=>({label:c[0],pick:()=>{S.club=c[0];return [F(sc,c[1],A.club,"Сцена из жизни клуба "+c[0],{img:CLUB[c[0]]}),...scene7()];}}))} ]; }
+
+function scene7(){ const sc="Сцена 7 из 8 · Третий курс";
+  const dip=who=>F(sc,who+" идёт на двудипломную программу: четыре года учёбы и два диплома, казахстанский и зарубежный.",A.world,"Два диплома рядом на столе",
+    {facts:["<b>Германия:</b> Anhalt","<b>Китай:</b> Нанкин, Пекин","<b>Южная Корея:</b> Inha","<b>Россия:</b> НИУ «МЭИ»","<b>Италия:</b> Tor Vergata (PhD)"]});
+  const land={"Германия":"Кётен, велосипед, лекции на английском и лаборатория, где оборудование старше самого Алихана и всё ещё работает идеально.","Южная Корея":"Инчхон, кампус размером с микрорайон и столовая, после которой острый лагман кажется детским питанием.","Япония":"Поезд приходит секунда в секунду. Алихан впервые в жизни никуда не опаздывает целый семестр.","Италия":"Пары до обеда, потом Рим. Алихан всерьёз думает остаться на докторантуру."};
+  return [ F(sc,"Третий курс. Приходит письмо из международного отдела. Хорошо, что на первом курсе Алихан не забросил английский: для поездки нужна хорошая успеваемость и IELTS от 5.5.",A.world,"Письмо на экране ноутбука с гербами зарубежных университетов"),
+    {t:"v",sc,q:"Что выбирает Алихан?",art:A.world,opts:[
+      {label:"Семестр за рубежом",hint:"10 стран, 30+ университетов, без доплаты за обучение",pick:()=>{S.abroad="семестр за рубежом";return [
+        {t:"v",sc,q:"Куда летим?",art:A.world,opts:Object.keys(land).map(c=>({label:c,pick:()=>{S.country=c;return [F(sc,c+". "+land[c],A.world,"Алихан в стране: "+c,{sfx:"win",img:LAND[c]}),
+          F(sc,"Ещё можно во Францию, Турцию, Китай, Чехию, Польшу и Испанию. И ездить можно не один раз.",A.world,"Карта мира с десятью точками"),dip("Аружан тем временем"),...scene8()];}}))}];}},
+      {label:"Второй диплом",hint:"4 года, 2 диплома",pick:()=>{S.abroad="двудипломная программа";return [dip("Алихан"),
+        F(sc,"Аружан тем временем улетает на семестр по академической мобильности: 10 стран, больше 30 университетов, без дополнительной платы за обучение.",A.world,"Аружан с чемоданом в аэропорту"),...scene8()];}},
+      {label:"«Никуда не поеду, там нет бауырсаков»",fail:[F(sc,"Алихан смотрит сторис Аружан из Сеула и ест бауырсаки. Бауырсаки вкусные. Сторис тоже ничего.",A.bad,"Алихан на диване с телефоном и тарелкой бауырсаков",{fail:true})]} ]} ]; }
+
+function scene8(){ const sc="Сцена 8 из 8 · Выпуск";
+  return [ F(sc,"Выпускной. 97 процентов выпускников АУЭС находят работу в первый год. У университета больше 500 компаний-партнёров. Алихану пишут сразу четыре.",A.grad,"Алихан в мантии, телефон разрывается от уведомлений",{facts:["<b>97%</b> находят работу в первый год","<b>500+</b> компаний-партнёров"]}),
+    {t:"v",sc,q:"Чей оффер принять?",art:A.grad,opts:["KEGOC","ТШО","Самрук-Энерго","Huawei"].map(j=>({label:j,pick:()=>{S.job=j;return [F(sc,"Алихан выходит на работу в "+j+". Пропуск на шею, первый рабочий день. Проходит восемь лет.",A.grad,"Алихан с пропуском компании у входа в офис"),...finale()];}}))} ]; }
+
+function finale(){ const sc="Финал · Алматы, 2035"; const d=S.dir;
+  return [ F(sc,"Алматы, 2035 год. 19:58. Шестнадцать минут без света. Камера влетает в здание с аварийной лампой. Человек у пульта оборачивается.",A.lamp,"Тот же тёмный город из пролога, лицо Алихана в свете лампы",{sfx:"dark"}),
+    F(sc,"Это Алихан, "+d.role+". "+d.fin,A.lamp,"Алихан за работой: "+d.role,{img:ROLE[d.id]}),
+    F(sc,"Рядом Аружан. Они переглядываются. Три. Два. Один.",A.lamp,"Аружан за соседним пультом"),
+    F(sc,"Этот город включили вы.",{k:"lightup"},"Огни города загораются квартал за кварталом",{sfx:"light",bgm:"heavenly"}),
+    F(sc,"А ваш университет к тому времени вырастет: рядом с Алматы АУЭС строит технологический кампус на 15 гектаров, для 10 000 студентов. Свою историю вы пишете уже без голосования.",A.grad,"Новый кампус АУЭС на рассвете",{bgm:"heavenly",facts:["<b>15+ га</b> территория","<b>10 000</b> студентов","<b>2 000</b> мест в общежитии"]}),
+    {t:"end"} ]; }
+
+const IMG={"Силуэт Алихана со спины у пульта": 3, "Алихан с глобусом и потерянным лицом": 5, "Алихан с отличным результатом и грустным лицом": 12, "Алихан на самокате под дождём с коробкой пиццы": 13, "Алихан говорит по телефону, на столе блокнот": 14, "Письмо «Вы зачислены» на экране телефона": 15, "Комната общежития, вид на горы из окна": 17, "Алихан спит стоя в автобусе": 18, "Тётя с половником в дверях комнаты": 19, "Два диплома рядом на столе": 30, "Аружан с чемоданом в аэропорту": 31, "Алихан на диване с телефоном и тарелкой бауырсаков": 32, "Алихан с пропуском компании у входа в офис": 34, "Тот же тёмный город из пролога, лицо Алихана в свете лампы": 35, "Аружан за соседним пультом": 44, "Новый кампус АУЭС на рассвете": 46, "Огни города загораются квартал за кварталом": 45};
+const CLUB={"UNIX":21,"Energo Team":22,"Жайдарман":23,"Enactus":24},LAND={"Германия":26,"Южная Корея":27,"Япония":28,"Италия":29},ROLE={ee:36,vie:37,rob:38,aero:39,ai:40,sec:41,de:42,sw:43};
+/* ---------- зал с телефонов ---------- */
+const live={mq:null,room:"",broker:0,people:new Map(),seq:0,onVote:null,last:null};
+let mode="demo",modeTouched=false;
+const MODES={live:"Телефоны",demo:"Демо-зал",hands:"Руки"};
+function setMode(m){ mode=m; const b=$("tMode"); b.textContent="Зал: "+MODES[m]; b.setAttribute("aria-pressed",String(m!=="hands")); }
+function voteUrl(){ return new URL("vote.html",location.href).href.split("?")[0].split("#")[0]+"?r="+live.room+"&b="+live.broker; }
+function T(x){ return "aues-svet/"+live.room+"/"+x; }
+function tell(obj){ if(!live.mq) return; live.last=obj; live.mq.pub(T("state"),obj,true); }
+function hallChip(){ const c=$("hall"); if(!live.mq){ c.hidden=true; return; } c.hidden=false; c.textContent="В зале: "+live.people.size; const jn=$("jn"); if(jn) jn.textContent="В зале: "+live.people.size; }
+function qrBox(cls){ const q=el("div",cls); q.innerHTML=qrSvg(voteUrl()); return q; }
+function joinPanel(){ const d=el("div","join"); d.appendChild(qrBox("qr")); const t=el("div","jt"); t.appendChild(el("b",null,"Наведите камеру телефона на QR-код")); t.appendChild(el("span",null,"Голосовать можно с любого телефона, приложение не нужно.")); const n=el("span","jn","В зале: "+live.people.size); n.id="jn"; t.appendChild(n); d.appendChild(t); return d; }
+function goLive(){ if(!window.MQ||!window.qrSvg) return;
+  live.room=Array.from({length:6},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.random()*32|0]).join("");
+  MQ.first({id:"host"+live.room,onStatus:s=>{ $("hall").classList.toggle("bad",s!=="online"); if(s==="online"&&live.last&&live.mq) tell(live.last); },
+    onMsg:(topic,o)=>{ const p=topic.split("/"),kind=p[2],cid=p[3]; if(!cid||!o) return;
+      if(kind==="j"){ live.people.set(cid,{name:String(o.name||"").slice(0,40),school:String(o.school||"").slice(0,60)}); hallChip(); }
+      else if(kind==="v"&&live.onVote) live.onVote(cid,o); }})
+  .then(c=>{ if(!c) return; live.mq=c; live.broker=c.broker; c.sub(T("j/+")); c.sub(T("v/+")); tell({phase:"idle"}); hallChip(); if(!modeTouched) setMode("live"); if(!cur) showStart(); }); }
+function csv(){ const rows=[["Имя","Школа и класс"]]; live.people.forEach(p=>rows.push([p.name,p.school])); const text="\ufeff"+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(";")).join("\r\n");
+  try{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type:"text/csv"})); a.download="uchastniki.csv"; document.body.appendChild(a); a.click(); a.remove(); }catch(e){} }
+/* ---------- движок ---------- */
+const pic=$("pic"),pic2=$("pic2");
+const src=n=>"img/"+String(n).padStart(2,"0")+".jpg";
+function setArt(a,brief,img){ lastArt=a; n=img||(brief&&IMG[brief])||(a&&a.img)||0; briefEl.hidden=true; pic2.classList.remove("on");
+  if(!n){ pic.classList.remove("on"); draw(a); return; }
+  cancelAnimationFrame(artRaf);
+  if(a&&a.k==="lightup"){ pic.src=src(1); pic.classList.add("on"); pic2.src=src(n); if(reduce) pic2.classList.add("on"); else setTimeout(()=>pic2.classList.add("on"),500); return; }
+  if(pic.getAttribute("src")!==src(n)) pic.src=src(n); pic.classList.add("on"); }
+let n=0;
+function el(tag,cls,text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+function advance(){ stopVote(); cur=Q.shift(); if(!cur) return; setMusic(keyFor(cur),cur.t==="v"?85:null); Q.slice(0,3).forEach(n=>{ if(n&&n.t==="f") preload(n.text); else if(n&&n.t==="v") preload(n.q); }); layer.textContent=""; whereEl.textContent=cur.sc||"";
+  if(cur.t==="f"&&!(live.last&&live.last.phase==="watch"&&live.last.sc===cur.sc)) tell({phase:"watch",sc:cur.sc}); else if(cur.t==="end") tell({phase:"end"});
+  if(cur.t==="f") showFrame(cur); else if(cur.t==="v") showVote(cur); else showEnd(); }
+function showFrame(f){ setArt(f.art,f.brief,f.img); nextBtn.disabled=false; nextBtn.textContent="Дальше";
+  if(f.facts){ const w=el("div","facts"); f.facts.forEach(x=>{ const d=el("div","fact"); d.innerHTML=x; w.appendChild(d); }); layer.appendChild(w); }
+  const c=el("div","cap"+(f.fail?" fail":"")); if(f.fail) c.appendChild(el("small",null,"Так себе решение")); c.appendChild(document.createTextNode(f.text)); layer.appendChild(c);
+  if(f.fail) sfx.fail(); else if(f.sfx) sfx[f.sfx]();
+  say(f.text); }
+function showVote(v){ setArt(v.art,null); v.gone=v.gone||new Set(); nextBtn.disabled=true; nextBtn.textContent="Дальше";
+  const box=el("div","vote"),head=el("div","vhead"); head.appendChild(el("div","vq",v.q)); const secs=mode==="live"?20:15; if(mode==="live"&&live.mq) head.appendChild(qrBox("miniqr")); const tm=el("div","timer",String(secs)); head.appendChild(tm); box.appendChild(head);
+  const grid=el("div","opts"),meta=el("div","vmeta"); const counts=v.opts.map(()=>0),btns=[];
+  v.opts.forEach((o,i)=>{ const b=el("button","opt"+(v.gone.has(i)?" gone":"")); b.type="button"; b.appendChild(el("span","fill"));
+    const row=el("span","row"); row.appendChild(el("span","n",String(i+1))); row.appendChild(el("span","l",o.label)); row.appendChild(el("span","c","")); b.appendChild(row);
+    if(o.hint) b.appendChild(el("span","h",o.hint)); b.addEventListener("click",()=>close(i)); grid.appendChild(b); btns.push(b); });
+  box.appendChild(grid); box.appendChild(meta); layer.appendChild(box);
+  const alive=v.opts.map((_,i)=>i).filter(i=>!v.gone.has(i)); const w=v.opts.map((_,i)=>v.gone.has(i)?0:.4+Math.random()); const wsum=w.reduce((a,b)=>a+b,0);
+  const hall=60; let left=secs,cast=0,done=false; const ballots=new Map(); let seq=0; const pubOpts=()=>v.opts.map((o,i)=>({i,t:o.label.replace(/[«»]/g,""),g:v.gone.has(i)}));
+  meta.textContent=mode==="live"?"Голосуйте с телефонов. Проголосовало: 0 из "+live.people.size:mode==="demo"?"Демо-зал: голоса симулируются. Нажмите на вариант, чтобы выбрать его за зал.":"Зал голосует руками. Нажмите на победивший вариант.";
+  function paint(){ const tot=counts.reduce((a,b)=>a+b,0)||1; btns.forEach((b,i)=>{ b.querySelector(".fill").style.width=(counts[i]/tot*100)+"%"; b.querySelector(".c").textContent=mode!=="hands"&&!v.gone.has(i)?counts[i]:""; }); }
+  function close(i){ if(done) return; if(v.gone.has(i)) return; done=true; clearInterval(vote.iv); clearInterval(vote.tk); live.onVote=null;
+    if(i==null){ i=alive[0]; alive.forEach(k=>{ if(counts[k]>counts[i]) i=k; }); }
+    btns[i].classList.add("win"); tm.textContent="✓"; sfx.win(); const o=v.opts[i]; meta.textContent="Зал выбрал: "+o.label.replace(/[«»]/g,"")+(seq?" · голосов: "+ballots.size:""); if(seq) tell({phase:"closed",n:seq,q:v.q,opts:pubOpts(),win:i});
+    vote.result=()=>{ if(o.fail){ S.fails++; v.gone.add(i); Q.unshift(...o.fail,v); } else Q.unshift(...o.pick()); };
+    nextBtn.disabled=false; nextBtn.focus(); }
+  vote={close,iv:0,tk:0,result:null,n:v.opts.length};
+  sfx.open(); say(v.q);
+  vote.tk=setInterval(()=>{ left--; tm.textContent=String(Math.max(0,left)); sfx.tick(left); if(left<=0){ if(mode==="demo"||(seq&&ballots.size>0)) close(null); else { clearInterval(vote.tk); tm.textContent="0"; meta.textContent=seq?"Никто не проголосовал. Нажмите на вариант, чтобы выбрать за зал.":"Время вышло. Нажмите на победивший вариант."; } } },1000);
+  if(mode==="live"&&live.mq){ seq=++live.seq; tell({phase:"vote",n:seq,q:v.q,opts:pubOpts(),secs});
+    live.onVote=(cid,o)=>{ if(done||o.n!==seq) return; const i=o.i|0; if(i<0||i>=v.opts.length||v.gone.has(i)) return; ballots.set(cid,i); counts.fill(0); ballots.forEach(k=>counts[k]++); paint(); meta.textContent="Проголосовало: "+ballots.size+" из "+Math.max(live.people.size,ballots.size); }; }
+  if(mode==="demo") vote.iv=setInterval(()=>{ if(cast>=hall) return; const n=1+(Math.random()*3|0); for(let k=0;k<n&&cast<hall;k++){ let r=Math.random()*wsum,i=0; while(r>w[i]){ r-=w[i]; i++; } counts[Math.min(i,w.length-1)]++; cast++; } paint(); },420);
+  paint(); }
+function stopVote(){ live.onVote=null; if(vote){ clearInterval(vote.iv); clearInterval(vote.tk); vote=null; } }
+function showEnd(){ setArt(null,null,45); whereEl.textContent="Финальный экран"; nextBtn.disabled=false; nextBtn.textContent="Пройти заново";
+  const b=el("div","end"); b.appendChild(el("h2",null,"А что будешь создавать ты?"));
+  const ol=el("ol"); [["Профильные предметы",S.profile==="phys"?"Математика + Физика":"Математика + Информатика"],["Направление",S.dir.label],["Клуб",S.club],["Третий курс",S.abroad+(S.country?", "+S.country:"")],["Первая работа",S.job],["В 2035 году",S.dir.role],["Неудачных решений зала",String(S.fails)]]
+    .forEach(r=>{ const li=el("li"); li.appendChild(document.createTextNode(r[0]+": ")); li.appendChild(el("b",null,r[1])); ol.appendChild(li); }); b.appendChild(ol);
+  const c=el("div","cta"); c.appendChild(el("span","code","КОД ВУЗА 057")); c.appendChild(el("span",null,"energo.university · +7 707 160 0533 · +7 707 260 0533")); b.appendChild(c);
+  if(live.people.size){ const x=el("button","csv","Скачать список участников ("+live.people.size+")"); x.type="button"; x.addEventListener("click",csv); b.appendChild(x); }
+  b.appendChild(el("div","vmeta","Здесь будет QR на тест «Какая профессия подходит именно тебе» и ссылка, чтобы пройти историю дома с другими выборами."));
+  layer.appendChild(b); say("А что будешь создавать ты? Поступай в АУЭС."); }
+function showStart(){ hush(); setMusic(null); firstVoice=true; cur=null; tell({phase:"idle"}); setArt(null,null,2); whereEl.textContent="Прототип для прогона на одном классе"; nextBtn.textContent="Начать"; nextBtn.disabled=false; layer.textContent="";
+  const s=el("div","start"); s.appendChild(el("h1",null,"Кто включит свет?"));
+  s.appendChild(el("p",null,"Интерактивная история абитуриента АУЭС. Зал восемь раз голосует за решения Алихана и приводит его к одной из восьми концовок. Около 20 минут."));
+  if(live.mq) s.appendChild(joinPanel()); else s.appendChild(el("p","note","Это прототип. В режиме «Демо-зал» голоса симулируются, в режиме «Руки» зал голосует руками, а ведущий нажимает победивший вариант."));
+  layer.appendChild(s); }
+function next(){ audio(); if(!cur){ start(); return; } if(cur.t==="end"){ showStart(); return; }
+  if(cur.t==="v"){ if(!vote||!vote.result) return; const r=vote.result; r(); } advance(); }
+
+nextBtn.addEventListener("click",next);
+addEventListener("keydown",e=>{ if(e.target.closest&&e.target.closest("#bar")) return;
+  if(e.key===" "||e.key==="ArrowRight"||e.key==="Enter"){ if(e.key!=="ArrowRight"&&e.target.tagName==="BUTTON") return; e.preventDefault(); if(!nextBtn.disabled) next(); }
+  else if(vote&&/^[1-4]$/.test(e.key)&&+e.key<=vote.n) vote.close(+e.key-1); });
+function tog(id,key,fn){ $(id).addEventListener("click",e=>{ opt[key]=!opt[key]; e.currentTarget.setAttribute("aria-pressed",String(opt[key])); if(fn) fn(); }); }
+tog("tSound","sound"); tog("tMusic","music",()=>setMusic(cur?keyFor(cur):null)); tog("tVoice","voice",()=>{ if(!opt.voice) hush(); }); $("tMode").addEventListener("click",()=>{ modeTouched=true; const order=live.mq?["live","demo","hands"]:["demo","hands"]; setMode(order[(order.indexOf(mode)+1)%order.length]); });
+$("tFull").addEventListener("click",()=>{ try{ if(document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(()=>{}); }catch(e){} });
+try{ if(window.speechSynthesis) speechSynthesis.getVoices(); }catch(e){}
+showStart(); goLive();
+for(let i=1;i<=46;i++){ const im=new Image(); im.src=src(i); }
+[1,2,3].forEach(n=>{ const a=new Audio(); a.preload="auto"; a.src=voSrc(n); voCache[n]=a; });
+</script>
+</body>
+</html>
