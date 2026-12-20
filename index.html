@@ -306,7 +306,7 @@ function finale(){ const sc="Финал · Алматы, 2035"; const d=S.dir;
 const IMG={"Силуэт Алихана со спины у пульта": 3, "Алихан с глобусом и потерянным лицом": 5, "Алихан с отличным результатом и грустным лицом": 12, "Алихан на самокате под дождём с коробкой пиццы": 13, "Алихан говорит по телефону, на столе блокнот": 14, "Письмо «Вы зачислены» на экране телефона": 15, "Комната общежития, вид на горы из окна": 17, "Алихан спит стоя в автобусе": 18, "Тётя с половником в дверях комнаты": 19, "Два диплома рядом на столе": 30, "Аружан с чемоданом в аэропорту": 31, "Алихан на диване с телефоном и тарелкой бауырсаков": 32, "Алихан с пропуском компании у входа в офис": 34, "Тот же тёмный город из пролога, лицо Алихана в свете лампы": 35, "Аружан за соседним пультом": 44, "Новый кампус АУЭС на рассвете": 46, "Огни города загораются квартал за кварталом": 45};
 const CLUB={"UNIX":21,"Energo Team":22,"Жайдарман":23,"Enactus":24},LAND={"Германия":26,"Южная Корея":27,"Япония":28,"Италия":29},ROLE={ee:36,vie:37,rob:38,aero:39,ai:40,sec:41,de:42,sw:43};
 /* ---------- зал с телефонов ---------- */
-const live={mq:null,room:"",broker:0,people:new Map(),seq:0,onVote:null,last:null};
+const live={trying:false,mq:null,room:"",broker:0,people:new Map(),seq:0,onVote:null,last:null};
 let mode="demo",modeTouched=false;
 const MODES={live:"Телефоны",demo:"Демо-зал",hands:"Руки"};
 function setMode(m){ mode=m; const b=$("tMode"); b.textContent="Зал: "+MODES[m]; b.setAttribute("aria-pressed",String(m!=="hands")); }
@@ -316,13 +316,13 @@ function tell(obj){ if(!live.mq) return; live.last=obj; live.mq.pub(T("state"),o
 function hallChip(){ const c=$("hall"); if(!live.mq){ c.hidden=true; return; } c.hidden=false; c.textContent="В зале: "+live.people.size; const jn=$("jn"); if(jn) jn.textContent="В зале: "+live.people.size; }
 function qrBox(cls){ const q=el("div",cls); q.innerHTML=qrSvg(voteUrl()); return q; }
 function joinPanel(){ const d=el("div","join"); d.appendChild(qrBox("qr")); const t=el("div","jt"); t.appendChild(el("b",null,"Наведите камеру телефона на QR-код")); t.appendChild(el("span",null,"Голосовать можно с любого телефона, приложение не нужно.")); const n=el("span","jn","В зале: "+live.people.size); n.id="jn"; t.appendChild(n); d.appendChild(t); return d; }
-function goLive(){ if(!window.MQ||!window.qrSvg) return;
+function goLive(){ if(!window.MQ||!window.qrSvg) return; live.trying=true; if(!cur) showStart();
   live.room=Array.from({length:6},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.random()*32|0]).join("");
   MQ.first({id:"host"+live.room,onStatus:s=>{ $("hall").classList.toggle("bad",s!=="online"); if(s==="online"&&live.last&&live.mq) tell(live.last); },
     onMsg:(topic,o)=>{ const p=topic.split("/"),kind=p[2],cid=p[3]; if(!cid||!o) return;
       if(kind==="j"){ live.people.set(cid,{name:String(o.name||"").slice(0,40),school:String(o.school||"").slice(0,60)}); hallChip(); }
       else if(kind==="v"&&live.onVote) live.onVote(cid,o); }})
-  .then(c=>{ if(!c) return; live.mq=c; live.broker=c.broker; c.sub(T("j/+")); c.sub(T("v/+")); tell({phase:"idle"}); hallChip(); if(!modeTouched) setMode("live"); if(!cur) showStart(); }); }
+  .then(c=>{ live.trying=false; if(!c){ if(!cur) showStart(); return; } live.mq=c; live.broker=c.broker; c.sub(T("j/+")); c.sub(T("v/+")); tell({phase:"idle"}); hallChip(); if(!modeTouched) setMode("live"); if(!cur) showStart(); }); }
 function csv(){ const rows=[["Имя","Школа и класс"]]; live.people.forEach(p=>rows.push([p.name,p.school])); const text="\ufeff"+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(";")).join("\r\n");
   try{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type:"text/csv"})); a.download="uchastniki.csv"; document.body.appendChild(a); a.click(); a.remove(); }catch(e){} }
 /* ---------- движок ---------- */
@@ -378,7 +378,7 @@ function showEnd(){ setArt(null,null,45); whereEl.textContent="Финальны�
 function showStart(){ hush(); setMusic(null); firstVoice=true; cur=null; tell({phase:"idle"}); setArt(null,null,2); whereEl.textContent="Прототип для прогона на одном классе"; nextBtn.textContent="Начать"; nextBtn.disabled=false; layer.textContent="";
   const s=el("div","start"); s.appendChild(el("h1",null,"Кто включит свет?"));
   s.appendChild(el("p",null,"Интерактивная история абитуриента АУЭС. Зал восемь раз голосует за решения Алихана и приводит его к одной из восьми концовок. Около 20 минут."));
-  if(live.mq) s.appendChild(joinPanel()); else s.appendChild(el("p","note","Это прототип. В режиме «Демо-зал» голоса симулируются, в режиме «Руки» зал голосует руками, а ведущий нажимает победивший вариант."));
+  if(live.mq) s.appendChild(joinPanel()); else if(live.trying) s.appendChild(el("p","note","Подключаю голосование с телефонов. QR-код появится через пару секунд.")); else s.appendChild(el("p","note","Это прототип. В режиме «Демо-зал» голоса симулируются, в режиме «Руки» зал голосует руками, а ведущий нажимает победивший вариант."));
   layer.appendChild(s); }
 function next(){ audio(); if(!cur){ start(); return; } if(cur.t==="end"){ showStart(); return; }
   if(cur.t==="v"){ if(!vote||!vote.result) return; const r=vote.result; r(); } advance(); }

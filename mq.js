@@ -56,11 +56,19 @@
       connect();
     });
   }
-  /* Перебирает брокеры по очереди, возвращает первое удачное подключение или null. */
+  /* Подключается ко всем брокерам сразу и берёт тот, что ответил первым; остальные закрывает. */
   function first(opts) {
-    var i = 0;
-    function next() { if (i >= BROKERS.length) return Promise.resolve(null); var o = Object.assign({}, opts, { broker: i++ }); return open(o).then(function (c) { return c || next(); }); }
-    return next();
+    return new Promise(function (resolve) {
+      var left = BROKERS.length, won = false;
+      BROKERS.forEach(function (_, i) {
+        open(Object.assign({}, opts, { broker: i, id: opts.id + "-" + i })).then(function (c) {
+          left--;
+          if (c && !won) { won = true; resolve(c); }
+          else if (c) c.close();
+          else if (!left && !won) resolve(null);
+        });
+      });
+    });
   }
   g.MQ = { open: open, first: first, count: function () { return BROKERS.length; } };
 })(window);
